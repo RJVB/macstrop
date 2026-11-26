@@ -51,7 +51,7 @@
 #   is default. See also
 #   https://trac.macports.org/wiki/LibcxxOnOlderSystems
 #
-# * 'wxWidgets-3.2'
+# * 'wxWidgets-3.1'
 #   For Audacity ...
 #
 # * 'wxWidgets-3.2'
@@ -62,6 +62,9 @@
 #   If you already want to provide a special variant for your port with
 #   'wxWidgtes-3.2', you might only need a revbump after the switch to 3.2
 #
+# * 'wxGTK-3.2'
+#   Modern wx for legacy Darwin systems, and also for development purposes.
+#   Off Darwin, this is equal to wxWidgets-3.2
 #
 # You should note an important aspect of 'wxWidgets.use' though:
 # it does not actually do anything useful yet other than failing during
@@ -75,8 +78,8 @@
 # * add the appropriate configure flags
 #   (depending on the project configuration/requirements)
 #
-# For adding appropirate configure flags you can you use any of the
-# following variables:
+# For adding appropriate configure flags you can use any of the following
+# variables:
 #
 # * wxWidgets.prefix
 # * wxWidgets.wxdir
@@ -118,7 +121,7 @@
 #
 #       -DwxWidgets_wxrc_EXECUTABLE=${wxWidgets.wxrc}
 #
-# Sometimes enviromental variables are required, like:
+# Sometimes environmental variables are required, like:
 #
 #   configure.env[-append] \
 #       WX_CONFIG=${wxWidgets.wxconfig}
@@ -135,8 +138,6 @@
 # to minimize problems in case the layout changes in the future.
 # If you switch to a different version of wxWidgets it would also be
 # sufficient to change one single line line with 'wxWidgets.use <name>'.
-
-PortGroup   compiler_blacklist_versions 1.0
 
 options     wxWidgets.name
 options     wxWidgets.port
@@ -176,6 +177,7 @@ option_proc wxWidgets.use wxWidgets._set
 ## - wxWidgets-3.0-cxx11
 ## - wxWidgets-3.1
 ## - wxWidgets-3.2
+## - wxGTK-3.2
 proc wxWidgets._set {option action args} {
     global prefix frameworks_dir os.major
     global wxWidgets.name wxWidgets.version wxWidgets.prefix wxWidgets.wxdir
@@ -300,13 +302,26 @@ proc wxWidgets._set {option action args} {
                 return -code error "incompatible macOS version"
             }
         } }
+    } elseif {${args} eq "wxGTK-3.2"} {
+        if {${os.platform} eq "darwin"} {
+            wxWidgets.name  "wxGTK"
+            wxWidgets.port  "wxgtk-3.2"
+        } else {
+            wxWidgets.name  "wxWidgets"
+            wxWidgets.port  "wxWidgets-3.2"
+        }
+        wxWidgets.version   "3.2"
     } else {
         # throw an error
         ui_error "invalid parameter for wxWidgets.use; use one of:\n\twxWidgets-2.8/wxGTK-2.8/wxWidgets-3.0/wxGTK-3.0/wxPython-3.0/wxWidgets-3.1/wxWidgets-3.2/wxQt-3.2"
         return -code return "invalid parameter for wxWidgets.use"
     }
-#     wxWidgets.prefix    ${frameworks_dir}/wxWidgets.framework/Versions/${wxWidgets.name}/${wxWidgets.version}
-    wxWidgets.prefix    ${prefix}/libexec/${wxWidgets.name}/${wxWidgets.version}
+    if {[file exists ${frameworks_dir}/wxWidgets.framework/Versions/${wxWidgets.name}/${wxWidgets.version}]
+        && [file type ${frameworks_dir}/wxWidgets.framework/Versions/${wxWidgets.name}/${wxWidgets.version}] eq "directory"} {
+        wxWidgets.prefix ${frameworks_dir}/wxWidgets.framework/Versions/${wxWidgets.name}/${wxWidgets.version}
+    } else {
+        wxWidgets.prefix ${prefix}/libexec/${wxWidgets.name}/${wxWidgets.version}
+    }
 
     wxWidgets.wxdir     ${wxWidgets.prefix}/bin
     wxWidgets.wxconfig  ${wxWidgets.wxdir}/wx-config
