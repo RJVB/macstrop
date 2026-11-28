@@ -9,12 +9,13 @@ python.rootname     wxPython
 if {${os.platform} eq "darwin" && ${os.major} < 15} {
     # version 4.1.0 should still build against or be able to target OS X 10.6 according to wscript
     # (but pypi only has a wheel for 10.9; for v4.1.1 this becomes 10.10)
-    version         4.1.0
+    version         4.1.0 ; revision 1
     master_sites    https://files.pythonhosted.org/packages/cb/4f/1e21d3c079c973ba862a18f3be73c2bbe2e6bc25c96d94df605b5cbb494d/
     distname        wxPython-${version}
     checksums       rmd160  ac9b98e830e454cc7795b1639b8c7c1f83d40511 \
                     sha256  2e2475cb755ac8d93d2f9335c39c060b4d17ecb5d4e0e86626d1e2834b64a48b
 #                     size    65752038
+    set is_legacy   yes
 } else {
     version         4.2.4
     master_sites    pypi:w/wxpython
@@ -22,7 +23,7 @@ if {${os.platform} eq "darwin" && ${os.major} < 15} {
     checksums       rmd160  66265daa26366a13a888bfaed26150e6d9d10624 \
                     sha256  2eb123979c87bcb329e8a2452269d60ff8f9f651e9bf25c67579e53c4ebbae3c \
                     size    58583054
-
+    set is_legacy   no
 }
 
 categories-append   graphics devel
@@ -44,28 +45,48 @@ compiler.cxx_standard     2011
 
 worksrcdir          ${python.rootname}-${version}
 
-python.versions     310 311 312 313 314
+if {${is_legacy}} {
+    # we could include python 2.7, and 34-38 ...
+    python.versions 39 310 311 312 313 314
+} else {
+    python.versions 310 311 312 313 314
+}
 
 if {${name} ne ${subport}} {
     PortGroup       compiler_wrapper 1.0
     PortGroup       compress_workdir 1.0
 
     post-configure {
-        # the wxWidgets build will not pick up our compiler choice but use gcc & g++ ...
+        # the wxWidgets build may not pick up our compiler choice but use gcc & g++
+        # so make certain those are appropriate symlinks to what we want.
         ln -sf [compwrap::wrap_compiler cc] ${workpath}/compwrap/gcc
         ln -sf [compwrap::wrap_compiler cxx] ${workpath}/compwrap/g++
     }
     pre-build {
-        set env(PATH) "${workpath}/compwrap:$env(PATH)"
         system "printenv"
-        system "which g++"
     }
 
     if {${os.platform} eq "darwin" && [vercmp ${macosx_deployment_target} >= 15.0]} {
         macosx_deployment_target 14.0
     }
 
-    if {${os.platform} eq "darwin" && ${os.major} < 15} {
+    if {${is_legacy}} {
+        # set up the port as it used to be done
+        # see https://github.com/macports/macports-ports/blob/47ae29b007508cbb838b850ca44ddc31657f6005/python/py-wxpython-4.0
+        PortGroup   wxWidgets 1.0
+        wxWidgets.use wxWidgets-3.2
+
+        # don't pick up the embedded wxWidgets from a pre-existing install NOT built with --use_syswx
+        if {[file exists ${python.prefix}/bin/wx-config]} {
+            PortGroup conflicts_build 1.0
+            conflicts_build-append \
+                    ${subport}
+        }
+        depends_lib-append \
+                    port:${wxWidgets.port} \
+                    port:py${python.version}-pathlib2 \
+                    port:py${python.version}-pip \
+                    port:py${python.version}-sip
         # for port:tiff :
         configure.cflags-append \
                     -I${prefix}/include
@@ -74,72 +95,96 @@ if {${name} ne ${subport}} {
         patchfiles-append \
                     ${version}/buildtools_config_py.patch \
                     ${version}/build_py.patch \
-                    ${version}/patch-siplib.diff \
-                    ${version}/patch-cython.object.diff
+                    ${version}/patch-cython.object.diff \
+                    ${version}/fix_cc_cxx.patch
+        if {${python.version} >= 311} {
+            patchfiles-append \
+                    ${version}/patch-siplib.diff 
+        }
+        if {${python.version} >= 310} {
+            patchfiles-append \
+                    ${version}/patch-python310+-compat.diff
+            notes-append "this port is partly dysfunctional and a work in progress!"
+        }
     } else {
         patchfiles-append \
                     buildtools_config_py.patch \
                     build_py.patch \
                     dd3f2509499e0e6aac4ebf8dab72b5d496c5bfbc.patch \
+        depends_build-append \
+                    port:py${python.version}-cython \
+                    port:py${python.version}-requests \
+                    port:py${python.version}-sip \
+                    port:py${python.version}-typing_extensions
+        depends_run-append \
+                    port:py${python.version}-numpy \
+                    port:py${python.version}-Pillow
+
     }
 
     depends_build-append \
-        port:py${python.version}-cython \
-        port:py${python.version}-requests \
         port:py${python.version}-setuptools \
-        port:py${python.version}-sip \
-        port:py${python.version}-typing_extensions \
         port:doxygen
 
     depends_lib-append \
         port:tiff
 
-    depends_run-append \
-        port:py${python.version}-numpy \
-        port:py${python.version}-Pillow
-
     set wxpython_options "--no_magic --release --python ${python.bin} --osx_cocoa --nodoc --prefix=${python.prefix}"
-    build {
-        system -W ${worksrcpath} "${python.bin} build.py build_wx ${wxpython_options}"
-        system -W ${worksrcpath} "DOXYGEN=${prefix}/bin/doxygen ${python.bin} build.py dox etg sip ${wxpython_options}"
-        system -W ${worksrcpath} "${python.bin} build.py build_py ${wxpython_options}"
+    if {${is_legacy}} {
+        build.env-append    SIP=${python.prefix}/bin/sip
+        build.env-append    PATH=${workpath}/compwrap:${wxWidgets.prefix}/bin:$env(PATH)
+        # the old port did not use --use_syswx...
+        set wxpython_options "${wxpython_options} --use_syswx"
+        build.cmd           ${python.bin} build.py build ${wxpython_options}
+        build.pre_args
+    } else {
+        build {
+            system -W ${worksrcpath} "${python.bin} build.py build_wx ${wxpython_options}"
+            system -W ${worksrcpath} "DOXYGEN=${prefix}/bin/doxygen ${python.bin} build.py dox etg sip ${wxpython_options}"
+            system -W ${worksrcpath} "${python.bin} build.py build_py ${wxpython_options}"
+        }
+        build.env-append SIP=${python.prefix}/bin/sip
+        build.env-append PATH=${python.prefix}/bin:$env(PATH)
     }
-    build.env-append SIP=${python.prefix}/bin/sip
-    build.env-append PATH=${python.prefix}/bin:$env(PATH)
-
     destroot.cmd ${python.bin} build.py
     destroot.target install
     destroot.destdir --destdir=${destroot} ${wxpython_options}
 
     post-destroot {
         # relink rpaths of wxWidgets' binaries
-        foreach wxbin [split [exec find ${destroot}${python.prefix}/bin/ -type f] \n] {
-            if {[string match *text* [exec file ${wxbin}]] == 0} {
-                foreach line [lrange [split [exec otool -L ${wxbin}] \n] 1 end] {
-                    if {[regexp {\t(.*)(libwx_.*dylib)} $line matched path lib] == 1} {
-                        system "install_name_tool -change ${path}${lib} ${python.prefix}/lib/${lib} ${wxbin}"
-                    }
-                }
-            }
-        }
-        if {${os.platform} eq "darwin" && ${os.major} < 15} {
-            # rename all wx/* Mach-O objects without extension to foo.cpython-${python.version}-darwin.so !
-            foreach wxbin [glob ${destroot}${python.pkgd}/wx/*] {
-                if {[file rootname ${wxbin}] eq ${wxbin} && [string match Mach-O* [exec file --brief ${wxbin}]]} {
-                    # first, update the rpaths of our wxWidgets libraries
+        if {!${is_legacy}} {
+            foreach wxbin [split [exec find ${destroot}${python.prefix}/bin/ -type f] \n] {
+                if {[string match *text* [exec file ${wxbin}]] == 0} {
                     foreach line [lrange [split [exec otool -L ${wxbin}] \n] 1 end] {
                         if {[regexp {\t(.*)(libwx_.*dylib)} $line matched path lib] == 1} {
                             system "install_name_tool -change ${path}${lib} ${python.prefix}/lib/${lib} ${wxbin}"
                         }
                     }
+                }
+            }
+        } else {
+            # rename all wx/* Mach-O objects without extension to foo.cpython-${python.version}-darwin.so !
+            foreach wxbin [glob ${destroot}${python.pkgd}/wx/*] {
+                if {[file rootname ${wxbin}] eq ${wxbin} && [string match Mach-O* [exec file --brief ${wxbin}]]} {
                     file rename ${wxbin} "${wxbin}.cpython-${python.version}-darwin.so"
+                }
+            }
+            foreach wxbin [glob ${destroot}${python.pkgd}/wx/*.so] {
+                # update the rpaths of our wxWidgets libraries (if necessary)
+                foreach line [lrange [split [exec otool -L ${wxbin}] \n] 1 end] {
+                    if {[regexp {\t(.*)(libwx_.*dylib)} $line matched path lib] == 1
+                        && "${path}" ne "${wxWidgets.prefix}/lib/"} {
+                        # NB: ${path} ends in a slash, so we need to add one after "${wxWidgets.prefix}/lib"!
+                        system "install_name_tool -change ${path}${lib} ${wxWidgets.prefix}/lib/${lib} ${wxbin}"
+                    }
                 }
             }
         }
     }
 
     post-patch {
-        if {${os.platform} eq "darwin" && ${os.major} < 15} {
+        if {${is_legacy}} {
+            reinplace "s|license-file|license_file|g" ${worksrcpath}/setup.cfg
             reinplace "s|MACOSX_DEPLOYMENT_TARGET = \"10\\.6\"|MACOSX_DEPLOYMENT_TARGET = \"${macosx_deployment_target}\"|" \
                 ${worksrcpath}/wscript
         } else {
