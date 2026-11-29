@@ -720,3 +720,6 @@ pre-test {
         }
     }
 }
+
+PortGroup save_configure_cmd 1.0
+configure.save_build_cmd install
