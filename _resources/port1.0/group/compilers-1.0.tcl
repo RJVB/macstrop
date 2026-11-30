@@ -609,7 +609,7 @@ proc gcc_variant_isset {} {
 }
 
 proc avx_compiler_isset {} {
-    global configure.cc
+    global configure.cc os.platform
 
     set cc ${configure.cc}
 
