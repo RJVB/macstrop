@@ -621,7 +621,7 @@ proc avx_compiler_isset {} {
     if {[string match *clang* $cc]} {
         return 1
     }
-    if {${os.platform} ne "darwin" && [string match gcc-mp-* ${cc}]} {
+    if {${os.platform} ne "darwin" && [string match *gcc-mp-* ${cc}]} {
         return 1
     }
 
