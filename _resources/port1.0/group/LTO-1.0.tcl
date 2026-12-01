@@ -266,7 +266,8 @@ if {[variant_isset ${LTO.LTO_variant}] && ![info exists building_qt5]} {
                 # now we can add the possibly GCC-specific LTO flags into the C/C++ flags
                 # without risk that they also get appended to the ObjC/++ flags.
                 LTO.configure.flags_append      {cflags \
-                                                cxxflags} \
+                                                cxxflags \
+                                                fcflags fflags} \
                                                 ${lto_flags}
                 # ObjC may require different LTO flags because on Darwin we may be using clang instead of gcc.
                 LTO.configure.flags_append      {objcflags \
@@ -466,6 +467,7 @@ pre-configure {
                                     cxxflags \
                                     objcflags \
                                     objcxxflags \
+                                    fcflags fflags \
                                     ldflags} \
                                     ${LTO.cpuflags}
     }
@@ -485,6 +487,7 @@ if {[info exists LTO_needs_pre_build]} {
                                     cxxflags \
                                     objcflags \
                                     objcxxflags \
+                                    fcflags fflags \
                                     ldflags} \
                                     ${LTO.cpuflags}
             }
@@ -493,6 +496,8 @@ if {[info exists LTO_needs_pre_build]} {
                                     "CXXFLAGS=${configure.cxxflags}" \
                                     "OBJCFLAGS=${configure.objcflags}" \
                                     "OBJCXXFLAGS=${configure.objcxxflags}" \
+                                    "FCFLAGS=${configure.fcflags}" \
+                                    "FFLAGS=${configure.fflags}" \
                                     "LDFLAGS=${configure.ldflags}"
     }
 }

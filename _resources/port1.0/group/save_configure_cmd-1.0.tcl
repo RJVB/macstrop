@@ -101,6 +101,8 @@ namespace eval configure {
             if {[option configure.objcxxflags] ne [option configure.cxxflags]} {
                 puts ${fd} "OBJCXXFLAGS=\"[option configure.objcxxflags]\""
             }
+            puts ${fd} "FCFLAGS=\"[option configure.fcflags]\""
+            puts ${fd} "FFLAGS=\"[option configure.fflags]\""
             puts ${fd} "LDFLAGS=\"[option configure.ldflags]\""
             set CXX [guess_compiler [option configure.cxx]]
             set OBJCXX [guess_compiler [option configure.objcxx]]
@@ -285,6 +287,8 @@ proc configure.save_build_cmd {{save ""}} {
             if {${configure.objcxxflags} ne ${configure.cxxflags}} {
                 puts ${fd} "OBJCXXFLAGS=\"${configure.objcxxflags}\""
             }
+            puts ${fd} "FCFLAGS=\"${configure.fcflags}\""
+            puts ${fd} "FFLAGS=\"${configure.fflags}\""
             puts ${fd} "LDFLAGS=\"${configure.ldflags}\""
             if {[string match ${prefix}* [option configure.cxx]] \
                     || [string match ${prefix}* [option configure.objcxx]]} {
