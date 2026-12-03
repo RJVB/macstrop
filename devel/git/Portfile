@@ -22,7 +22,7 @@ PortGroup           locale_select 1.0
 name                git
 # NOTE: Update the DEVEL version first before updating this RELEASE version,
 #       to verify that the intended version builds on all platforms.
-version             2.49.0
+version             2.56.1
 
 description         A fast version control system
 
@@ -44,23 +44,25 @@ patch.pre_args-replace  -p0 -Np1
 
     homepage        https://git-scm.com/
 
+    # append a FTP mirror by Czech Technical University so distfiles can be
+    # easily fetched on legacy systems that do not support modern SSL protocols
     master_sites    https://www.kernel.org/pub/software/scm/git/ \
-                    https://cdn.kernel.org/pub/software/scm/git/
+                    https://cdn.kernel.org/pub/software/scm/git/ \
+                    ftp://ftp.cvut.cz/mirrors/kernel.org/software/scm/git/
 
     distname        git-${version}
     use_xz          yes
     distfiles-append \
-                    git-${version}${extract.suffix} \
                     git-manpages-${version}${extract.suffix}
 
     checksums       git-${version}${extract.suffix} \
-                    rmd160  c58750cb16f5b483567cbb24937ddd992cce5f56 \
-                    sha256  618190cf590b7e9f6c11f91f23b1d267cd98c3ab33b850416d8758f8b5a85628 \
-                    size    7771796 \
+                    rmd160  4b852cb6d84887e64afb91c8223acc1dc21e61e2 \
+                    sha256  f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f \
+                    size    8494608 \
                     git-manpages-${version}${extract.suffix} \
-                    rmd160  a9cc76d3444cba65824cf8c2fdfcd7dbc81e5dee \
-                    sha256  2e4743168c4fba9729a50a1d7e52a5c94bc134a55df2e1bcee90762ebac2c4d7 \
-                    size    594760
+                    rmd160  e3fc25c5c05d92037e9c1daad5cbece6e939fe85 \
+                    sha256  6ea093f15745a9ac85fe1b1d4fe488413d54e68d0fcb10bab62f047f362cf6de \
+                    size    636072
 
     if {${os.platform} ne "linux" || ![variant_isset fromHost]} {
         extract.only \
@@ -68,21 +70,15 @@ patch.pre_args-replace  -p0 -Np1
                     git-manpages-${version}${extract.suffix}
     }
 
-    conflicts       git-devel
-
-    # Reverts breakage introduced by 51c15ac1b6ab15d8e29651d0bd364d8f62dc6509
-    # and later commits.
-    # TODO: consider convising upstream to restore fallback code.
-    if {${os.platform} eq "darwin" && ${os.major} < 11} {
-        patchfiles-append patch-Revert-breaking-osxkeychain.diff
-    }
+    conflicts       git-devel libre-wd-40-git
 
     livecheck.type  regexm
     livecheck.regex {<span class="version">.*?(\d+\.\d+\.\d+).*?</span>}
 
-perl5.require_variant   yes
+# perl5.require_variant   yes
+perl5.require_variant   false
 perl5.conflict_variants yes
-# perl5.branches          5.24 5.26 5.28 5.30 5.32 5.34
+# perl5.branches          5.28 5.30 5.32 5.34
 # perl5.default_branch    5.34
 perl5.branch_range      24
 perl5.create_variants   ${perl5.branches}
@@ -100,11 +96,18 @@ depends_lib-append  port:curl \
 
 depends_run-append  path:bin/rsync:rsync
 
-patchfiles          patch-git-subtree.1.diff
-platform darwin {
+patchfiles-append   patch-git-subtree.1.diff
+
+# Old Clang versions (macOS < 10.12) lack __builtin_add_overflow;
+# fall back to the manual overflow check.
+if {${os.platform} eq "darwin"} {
     patchfiles-append \
                     patch-Makefile.diff \
                     patch-sha1dc-older-apple-gcc-versions.diff
+    if {${os.major} < 16} {
+        patchfiles-append \
+                    patch-git-compat-util-no-builtin-add-overflow.diff
+    }
 }
 
 # Git 2.36.0 implements a new FSEvent listener that uses
@@ -120,9 +123,14 @@ if {${os.platform} eq "darwin" && ${os.major} < 12} {
     patchfiles-append   patch-disable-enhanced-basic-regex.diff
 }
 
-# Fix an extraction failure with some old versions of tar.
-# https://superuser.com/questions/1219214/permissions-cannot-be-restored-for-a-tar
 if {${os.platform} eq "darwin" && ${os.major} < 11} {
+    # Reverts breakage introduced by 51c15ac1b6ab15d8e29651d0bd364d8f62dc6509
+    # and later commits.
+    # TODO: consider convising upstream to restore fallback code.
+    patchfiles-append   patch-Revert-breaking-osxkeychain.diff
+
+    # Fix an extraction failure with some old versions of tar.
+    # https://superuser.com/questions/1219214/permissions-cannot-be-restored-for-a-tar
     extract.post_args-append \
                     -m --touch --no-overwrite-dir
 }
@@ -154,6 +162,7 @@ build.args          CFLAGS="${CFLAGS} ${LTO.cpuflags}" \
                     NO_FINK=1 \
                     NO_DARWIN_PORTS=1 \
                     NO_R_TO_GCC_LINKER=1 \
+                    NO_RUST=1 \
                     NO_PERL=1 \
                     V=1
 
@@ -203,10 +212,10 @@ post-destroot {
     foreach f {1 5 7} {
         xinstall -d ${destroot}${prefix}/share/man/man${f}
 
-        # RELEASE man pages
-        foreach m [glob -directory ${workpath} man${f}/*.${f}] {
-            xinstall ${m} ${destroot}${prefix}/share/man/man${f}
-        }
+            # RELEASE man pages
+            foreach m [glob -directory ${workpath} man${f}/*.${f}] {
+                xinstall ${m} ${destroot}${prefix}/share/man/man${f}
+            }
     }
 
     if {![variant_isset svn]} {
@@ -250,9 +259,7 @@ post-destroot {
 }
 
 variant pcre description {Use pcre} {
-    platform darwin {
-        build.args-append   LIBPCREDIR=${prefix} USE_LIBPCRE2=1
-    }
+    build.args-append       LIBPCREDIR=${prefix} USE_LIBPCRE2=1
     depends_lib-append      port:pcre2
 }
 
@@ -260,9 +267,9 @@ variant doc description {Install HTML and plaintext documentation} {
         # RELEASE
         distfiles-append    git-htmldocs-${version}${extract.suffix}
         checksums-append    git-htmldocs-${version}${extract.suffix} \
-                            rmd160  84168b8156a8ec60934aff52df61e5d018f3a548 \
-                            sha256  949e0392c749fd6265e5b040df07cc3226d0ea300c2c166171295881e7070671 \
-                            size    1602472
+                            rmd160  7e3cd480e07b20c046164c6ed35286a23e0ae78f \
+                            sha256  e4ef5070b48658d72a301a69c72c7a227e6444258663ee8f93ddfa5ae9d6ff02 \
+                            size    1741716
 
         patchfiles-append   patch-git-subtree.html.diff
 
@@ -337,7 +344,6 @@ platform darwin {
         xinstall -m 0755 \
             "${worksrcpath}/contrib/credential/osxkeychain/git-credential-osxkeychain" \
             "${destroot}${prefix}/libexec/git-core/"
-        file delete -force ${destroot}${prefix}/share/git/contrib/credential
     }
 
     pre-activate {
@@ -425,8 +431,13 @@ configure.save_build_cmd "install"
 
 platform linux {
     use_configure   yes
+
     depends_lib-append \
                     path:lib/libssl.so:openssl
+
+    patchfiles-append \
+                    patch-linux-maybe-no-sysrandom_h.diff
+
     pre-configure {
         if {![file exists ${worksrcpath}/configure]} {
             ui_msg "--->   Creating configure script"
@@ -448,11 +459,19 @@ platform linux {
         configure.args-append \
                     --with-python="${prefix}/bin/python${py_ver}"
     }
+
     configure.env-append \
                     "LIBS=-L${prefix}/lib -lintl"
     configure.ldflags-append \
                     -lintl
-    build.args      V=1
+
+    build.args      V=1 \
+                    NO_FINK=1 \
+                    NO_DARWIN_PORTS=1 \
+                    NO_R_TO_GCC_LINKER=1 \
+                    NO_RUST=1 \
+                    NO_PERL_CPAN_FALLBACK=1
+
     configure.save_configure_cmd "install log"
 }
 
