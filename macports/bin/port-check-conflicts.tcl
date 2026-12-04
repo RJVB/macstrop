@@ -409,7 +409,7 @@ proc du {files {real no}} {
         }
         set ret "[expr [round [expr ${tot} / 10485.760]] / 100.0]M"
     }
-    return ${ret}
+    return "${ret} bytes"
 }
 
 proc du-real {files} {
