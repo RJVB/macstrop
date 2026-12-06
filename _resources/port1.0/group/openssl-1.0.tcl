@@ -69,7 +69,7 @@ proc openssl::depends_portname {} {
 }
 
 proc openssl::known_branches {} {
-    return [list no_version 1.0 1.1 3]
+    return [list no_version 1.0 1.1 3 4]
 }
 
 proc openssl::check_branch {} {
@@ -83,7 +83,7 @@ proc openssl::check_branch {} {
 }
 
 proc openssl::is_enabled {} {
-    return [expr [openssl::check_branch] && {[option openssl.branch] != "no_version"} ]
+    return [expr {[openssl::check_branch] && [option openssl.branch] != "no_version"}]
 }
 
 proc openssl::set_openssl_dependency {} {
@@ -188,8 +188,8 @@ proc openssl::configure_build {} {
                         pkgconfig {
                             ui_debug "openssl: -> Setting openssl pkgconfig configuration"
                             configure.pkg_config_path-prepend [openssl::pkgconfig_dir]
-                            depends_build-delete port:pkgconfig
-                            depends_build-append port:pkgconfig
+                            depends_build-delete path:bin/pkg-config:pkgconfig port:pkgconfig
+                            depends_build-append path:bin/pkg-config:pkgconfig
                         }
                         build_flags {
                             ui_debug "openssl: -> Setting openssl build flags configuration"
@@ -207,6 +207,14 @@ proc openssl::configure_build {} {
                             configure.cflags-prepend   -I${openssl_cache_incdir}
                             configure.cxxflags-prepend -I${openssl_cache_incdir}
                             configure.ldflags-prepend  -L${openssl_cache_libdir}
+                            # Look in specific install areas before the main prefix
+                            configure.cppflags-replace -I${prefix}/include -isystem${prefix}/include
+                            # prepend to CPATH
+                            if { ${openssl_cache_cpath} ne "" } {
+                                compiler.cpath-delete ${openssl_cache_cpath}
+                            }
+                            set openssl_cache_cpath [openssl::include_dir]
+                            compiler.cpath-prepend ${openssl_cache_cpath}
                         }
                         cmake {
                             ui_debug "openssl: -> Setting openssl cmake configuration"
