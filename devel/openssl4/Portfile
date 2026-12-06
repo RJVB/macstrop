@@ -1,0 +1,296 @@
+# -*- coding: utf-8; mode: tcl; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- vim:fenc=utf-8:ft=tcl:et:sw=4:ts=4:sts=4
+
+PortSystem          1.0
+PortGroup           muniversal 1.0
+PortGroup           legacysupport 1.1
+PortGroup           github 1.0
+PortGroup           LTO 1.0
+PortGroup           compress_workdir 1.0
+PortGroup           save_configure_cmd 1.0
+
+
+# Availability.h
+legacysupport.newest_darwin_requires_legacy 8
+
+set major_v         4
+github.setup        openssl openssl ${major_v}.1.1 openssl-
+name                openssl4
+
+github.tarball_from releases
+checksums           rmd160  1b9b4c84e3c87a6df386d8980367028e5c8c0977 \
+                    sha256  cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
+#                     size    55863916
+dist_subdir         openssl
+
+categories          devel security
+platforms           darwin linux
+license             Apache-2
+maintainers         {cal @neverpanic} openmaintainer
+
+description         OpenSSL SSL/TLS cryptography library
+long_description    The OpenSSL Project is a collaborative effort to \
+                    develop a robust, commercial-grade, full-featured, \
+                    and Open Source toolkit implementing the Transport \
+                    Layer Security (TLS), Datagram TLS (DTLS) and QUIC \
+                    protocols as well as a full-strength general purpose \
+                    cryptography library. This is the OpenSSL ${major_v}.x \
+                    series, installed alongside other OpenSSL versions.
+homepage            https://www.openssl-library.org
+
+variant tests description {build the tests} {}
+
+####################
+if {${os.platform} ne "darwin"} {
+    PortGroup devport 1.0
+
+    devport_variants fips rfc3779
+    devport_excluded_variants docs tests legacy
+    create_devport port:${name}
+
+    if {${subport} eq "${name}-dev"} {
+        # openssl-dev doesn't care about anything that follows,
+        # return here to avoid having to add more subport checks.
+        return
+    }
+}
+####################
+
+depends_lib         port:zlib
+
+platform darwin {
+    # Fix building with Apple gcc broken by https://github.com/openssl/openssl/commit/a7241e862e7a3faa3bd0f254ab6f968cbf98f6f4
+    patchfiles-append \
+                    macros.h-unbreak-for-Apple-gcc.patch
+}
+
+if {[string match macports-gcc* ${configure.compiler}]} {
+    # macports-gcc compilers would be assumed not to support -M
+    # and `makedepend` would be used, increasing the build time immensely.
+    patchfiles-append \
+                    patch-avoid-makedepend.diff
+}
+
+patchfiles-append   patch-fix-http_test.diff
+
+# Upstream dropped the darwin-ppc and darwin-i386 targets in 4.0; restore them.
+post-patch {
+    copy ${filespath}/50-macports-darwin.conf ${worksrcpath}/Configurations/
+}
+
+# Same compiler constraint as openssl3: newer clangs depend on openssl.
+# OpenSSL 3.4.0 implements new intrinsic code that increases compiler
+# requirements.
+platform darwin {
+    set is_broken no
+    if {[string match macports-clang* ${configure.compiler}] && ${LTO::mp_compiler_version} >= 11} {
+        set is_broken no
+    } elseif {[string match macports-gcc* ${configure.compiler}]} {
+        if {[variant_isset universal]} {
+            set is_broken yes
+        } else {
+            set is_broken no
+        }
+    } elseif {${os.major} < 18 && ${os.major} > 8} {
+        set is_broken yes
+    }
+    if {[tbool is_broken]} {
+        # We can only use bootstrap Clang because the newer
+        # one depends on openssl by default and causes a dependency cycle.
+        if {${os.major} < 18 && ${os.major} > 8} {
+            if {${configure.build_arch} in {"x86_64" "i386"}} {
+                depends_build-append port:clang-11-bootstrap
+                depends_skip_archcheck-append clang-11-bootstrap
+                configure.cc ${prefix}/libexec/clang-11-bootstrap/bin/clang
+                configure.cxx ${prefix}/libexec/clang-11-bootstrap/bin/clang++
+                # cctools is only needed for Snow Leopard i386/x86_64 and older.
+                if {${os.major} < 11} {
+                    depends_build-append port:cctools
+                }
+                set is_broken no
+            }
+        }
+    }
+}
+
+if {${os.platform} eq "darwin" && ${os.major} < 11} {
+    # Having the stdlib set to libc++ on 10.6 causes a dependency on a
+    # macports-clang compiler to be added, which would be a dep cycle.
+    configure.cxx_stdlib
+}
+
+set theName         openssl-${major_v}
+set thePrefix       ${prefix}/libexec/${name}
+
+configure.save_configure_cmd "install log"
+
+# configure.ccache    no
+if {${os.platform} eq "darwin"} {
+    configure.perl  /usr/bin/perl
+    configure.cmd   ./Configure
+} else {
+    configure.cmd   ./config
+}
+
+configure.pre_args  --prefix=${thePrefix}
+configure.args      -L${prefix}/lib \
+                    --openssldir=${thePrefix}/etc/openssl \
+                    no-tests \
+                    shared \
+                    zlib
+
+# Use SDK if necessary.
+if {${os.platform} eq "darwin" && ${configure.sdkroot} ne ""} {
+    configure.args-append   '-isysroot ${configure.sdkroot}' \
+                            -Wl,-syslibroot,${configure.sdkroot}
+}
+
+platform linux {
+    # don't let it use lib64!
+    configure.args-append \
+                    --libdir=${thePrefix}/lib
+    configure.ldflags-prepend \
+                    -Wl,-rpath,${thePrefix}/lib
+}
+platform darwin {
+    set merger_arch_compiler no
+    array set merger_configure_args {
+        ppc     darwin-ppc-cc
+        i386    darwin-i386-cc
+        ppc64   darwin64-ppc-cc
+        x86_64  darwin64-x86_64-cc
+        arm64   darwin64-arm64-cc
+    }
+    # Don't use i386 assembly on Tiger (#38015, #43303).
+    if {${os.major} <= 8} {
+        append merger_configure_args(i386) { no-asm}
+        # https://trac.macports.org/ticket/58992
+        configure.args-append no-async
+    }
+    # Don't use x86-64 assembly on Tiger or Leopard.
+    if {${os.major} <= 9} {
+        append merger_configure_args(x86_64) { no-asm}
+        # OpenSSL requires Perl 5.10.0, while Leopard ships Perl 5.8.8
+        depends_build-append    port:perl5
+        configure.perl          ${prefix}/bin/perl5
+    }
+}
+# Don't pass --host to configure.
+array set merger_host {ppc {} i386 {} ppc64 {} x86_64 {} arm64 {}}
+
+if {(!${universal_possible} || ![variant_isset universal])
+        && [info exists merger_configure_args(${configure.build_arch})]} {
+    configure.args-append $merger_configure_args(${configure.build_arch})
+}
+configure.universal_args-delete --disable-dependency-tracking
+
+# https://github.com/openssl/openssl/issues/16551
+if {${os.platform} eq "darwin" && [string match *clang* ${configure.compiler}]} {
+    if {(${configure.build_arch} eq "i386") || (${universal_possible} && [variant_isset universal] && "i386" in ${configure.universal_archs})} {
+        configure.args-append   -DBROKEN_CLANG_ATOMICS
+    }
+}
+
+pre-destroot {
+    if {[variant_exists universal] && [variant_isset universal]} {
+        global merger_dont_diff
+        if {[llength ${universal_archs_to_use}] > 2} {
+            lappend merger_dont_diff ${thePrefix}/include/openssl/configuration.h
+        }
+    }
+}
+
+destroot.keepdirs-append \
+    ${destroot}${thePrefix}/etc/openssl/openssl.cnf.d
+
+post-destroot {
+    # Create some links to main prefix
+    xinstall -d ${destroot}${prefix}/include/${theName}
+    xinstall -d ${destroot}${prefix}/lib/${theName}
+    ln -s ${thePrefix}/include/openssl ${destroot}/${prefix}/include/${theName}/
+
+    if {[info procs create_devport_content_archive] ne ""} {
+        register_devport_standard_content
+        devport_content-append ${thePrefix}/include/openssl
+        devport_content-append ${thePrefix}/lib/libssl.so
+        devport_content-append ${thePrefix}/lib/libcrypto.so
+        devport_content-append ${thePrefix}/lib/libssl.a
+        devport_content-append ${thePrefix}/lib/libcrypto.a
+        foreach h [glob -nocomplain ${destroot}${thePrefix}/lib/pkgconfig/*] {
+            devport_content-append [string map [list ${destroot} ""] ${h}]
+        }
+        create_devport_content_archive
+    }
+
+    foreach l [glob -tails -directory ${destroot}${thePrefix}/lib *] {
+        ln -s ${thePrefix}/lib/${l} ${destroot}/${prefix}/lib/${theName}/${l}
+    }
+    foreach b [glob -tails -directory ${destroot}${thePrefix}/bin *] {
+        ln -s ${thePrefix}/bin/${b} ${destroot}/${prefix}/bin/${b}-${major_v}
+    }
+    # shared/man dir seems to still end up in ${prefix} and not libexec...
+    move ${destroot}${prefix}/share/man ${destroot}/${thePrefix}/share/
+    # Create link to certs from curl-ca-bundle in install prefix
+    ln -s ${prefix}/share/curl/curl-ca-bundle.crt ${destroot}${thePrefix}/etc/openssl/cert.pem
+
+    ## RJVB
+    # to make it easier for external applications to find our "hidden" OpenSSL4:
+    if {${os.platform} eq "darwin"} {
+        ln -s ${thePrefix}/lib/libssl.${major_v}.dylib ${destroot}${prefix}/lib
+        ln -s ${thePrefix}/lib/libcrypto.${major_v}.dylib ${destroot}${prefix}/lib
+    } else {
+        # also makes more certain the "hidden" libraries are actually found by the dynamic loader
+        ln -s ${thePrefix}/lib/libssl.so.${major_v} ${destroot}${prefix}/lib
+        ln -s ${thePrefix}/lib/libcrypto.so.${major_v} ${destroot}${prefix}/lib
+    }
+    # almost 20Mb of html docs? No thanks!
+    if {![variant_isset docs]} {
+        file delete -force ${destroot}${thePrefix}/share/doc/openssl
+    }
+    xinstall -m 0755 -d ${destroot}${thePrefix}/etc/openssl/openssl.cnf.d
+
+    set cnf [open ${destroot}${thePrefix}/etc/openssl/openssl.cnf a]
+    puts $cnf ""
+    puts $cnf "# Provide a path for providers and other configuration snippets to drop in"
+    puts $cnf ".include ${thePrefix}/etc/openssl/openssl.cnf.d/"
+    close $cnf
+    platform linux {
+        if {[file exists /etc/ssl/certs]} {
+            if {[file exists ${destroot}${thePrefix}/etc/openssl/certs]} {
+                file rename ${destroot}${thePrefix}/etc/openssl/certs ${destroot}${thePrefix}/etc/openssl/certs.${subport}
+            }
+            ln -s /etc/ssl/certs ${destroot}${thePrefix}/etc/openssl/certs
+        }
+    }
+}
+
+destroot.args       MANDIR=${prefix}/share/man MANSUFFIX=ssl
+
+variant rfc3779 description {enable RFC 3779: X.509 Extensions for IP Addresses and AS Identifiers} {
+    configure.args-append   enable-rfc3779
+}
+
+variant fips description {enable FIPS} {
+    configure.args-append   enable-fips
+}
+
+if {[variant_isset tests]} {
+    configure.args-delete   no-tests
+
+    test.run                yes
+    test.target-append      HARNESS_JOBS=${build.jobs}
+}
+
+variant legacy description {enable legacy providers by default} {
+    post-destroot {
+        xinstall -m 0644 ${filespath}/legacy.cnf ${destroot}${thePrefix}/etc/openssl/openssl.cnf.d/legacy.cnf
+    }
+}
+
+default_variants-append +legacy
+
+variant docs description {build and install the documentation} {}
+if {![variant_isset docs]} {
+    configure.args-append  -no-docs
+}
+
+livecheck.regex      "archive/refs/tags/openssl-((?!.*(alpha|beta))4\.\[^\"]+)\\.tar\\.gz"
