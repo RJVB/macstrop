@@ -183,6 +183,7 @@ namespace eval rustup {
                             # as of 250227, that is Rust 1.87.0 (250509).
                             # as of 251119, that is Rust 1.91.1 (251107).
                             # as of 260818 *TESTED ON LINUX*, that is Rust 1.97.1 (260714).
+                            # as of 261209 *TESTED ON LINUX*, that is Rust 1.100.1 (2026-11-25)
                             set toolchain_version stable
                         }
                         system "${rustup::home}/Cargo/bin/rustup install --profile minimal --no-self-update ${toolchain_version}"
@@ -560,6 +561,16 @@ if {![tbool rustup.disable_cargo]} {
         ui_msg
         ui_msg "Please check if there are additional files (configuration, documentation, etc.) that need to be installed."
         error "destroot phase not implemented"
+    }
+}
+
+pre-destroot {
+    if {[file exists ${worksrcpath}/target] \
+      && ![file exists ${worksrcpath}/target/[cargo.rust_platform]/release] \
+      && [file exists ${worksrcpath}/target/release]} {
+        ui_debug "Exposing the 'release' directory via [cargo.rust_platform], as on Mac"
+        xinstall -m 755 -d ${worksrcpath}/target/[cargo.rust_platform]
+        ln -s ../release ${worksrcpath}/target/[cargo.rust_platform]/
     }
 }
 
