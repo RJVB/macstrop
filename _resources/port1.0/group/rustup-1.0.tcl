@@ -183,7 +183,7 @@ namespace eval rustup {
                             # as of 250227, that is Rust 1.87.0 (250509).
                             # as of 251119, that is Rust 1.91.1 (251107).
                             # as of 260818 *TESTED ON LINUX*, that is Rust 1.97.1 (260714).
-                            # as of 261209 *TESTED ON LINUX*, that is Rust 1.100.1 (2026-11-25)
+                            # as of 261209, that is Rust 1.100.1 (2026-11-25)
                             set toolchain_version stable
                         }
                         system "${rustup::home}/Cargo/bin/rustup install --profile minimal --no-self-update ${toolchain_version}"
