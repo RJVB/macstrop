@@ -1,0 +1,110 @@
+commit f79b8bc71bb2c21d9f017fa31d57affd2d3dac39
+Author: Pierre Ossman <ossman@cendio.se>
+Date:   Mon Sep 14 13:29:23 2026 +0200
+
+    Get macOS color space from graphics context
+    
+    FLTK has an intermediate graphics context between us and the actual
+    window. And since FLTK 1.3.6, that graphics context has a different
+    color space. Make sure we grab the right information or we'll spend a
+    lot of CPU converting between color spaces.
+
+diff --git vncviewer/Surface_OSX.cxx vncviewer/Surface_OSX.cxx
+index 37acf368..8b5979d3 100644
+--- vncviewer/Surface_OSX.cxx
++++ vncviewer/Surface_OSX.cxx
+@@ -30,6 +30,7 @@
+ #include <FL/Fl_Window.H>
+ #include <FL/x.H>
+ 
++#include "cocoa.h"
+ #include "Surface.h"
+ 
+ static CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+@@ -150,11 +151,18 @@ void Surface::draw(int src_x, int src_y, int dst_x, int dst_y,
+   // macOS Coordinates are from bottom left, not top left
+   dst_y = Fl_Window::current()->h() - (dst_y + dst_h);
+ 
++#if !defined(MAC_OS_X_VERSION_10_14) || (MAC_OS_X_VERSION_MIN_REQUIRED < MAC_OS_X_VERSION_10_14)
++  lut = cocoa_win_color_space(Fl_Window::current());
++#else
+   lut = CGBitmapContextGetColorSpace(fl_gc);
+   assert(lut);
++#endif
+ 
+   render(fl_gc, lut, data, kCGBlendModeCopy, 1.0,
+          src_x, src_y, width(), height(), dst_x, dst_y, dst_w, dst_h);
++#if !defined(MAC_OS_X_VERSION_10_14) || (MAC_OS_X_VERSION_MIN_REQUIRED < MAC_OS_X_VERSION_10_14)
++  CGColorSpaceRelease(lut);
++#endif
+ 
+   CGContextRestoreGState(fl_gc);
+ }
+@@ -189,11 +197,18 @@ void Surface::blend(int src_x, int src_y, int dst_x, int dst_y,
+   // macOS Coordinates are from bottom left, not top left
+   dst_y = Fl_Window::current()->h() - (dst_y + dst_h);
+ 
++#if !defined(MAC_OS_X_VERSION_10_14) || (MAC_OS_X_VERSION_MIN_REQUIRED < MAC_OS_X_VERSION_10_14)
++  lut = cocoa_win_color_space(Fl_Window::current());
++#else
+   lut = CGBitmapContextGetColorSpace(fl_gc);
+   assert(lut);
++#endif
+ 
+   render(fl_gc, lut, data, kCGBlendModeNormal, (CGFloat)a/255.0,
+          src_x, src_y, width(), height(), dst_x, dst_y, dst_w, dst_h);
++#if !defined(MAC_OS_X_VERSION_10_14) || (MAC_OS_X_VERSION_MIN_REQUIRED < MAC_OS_X_VERSION_10_14)
++  CGColorSpaceRelease(lut);
++#endif
+ 
+   CGContextRestoreGState(fl_gc);
+ }
+diff --git vncviewer/cocoa.h vncviewer/cocoa.h
+index 000acfc8..97ee3087 100644
+--- vncviewer/cocoa.h
++++ vncviewer/cocoa.h
+@@ -30,6 +30,10 @@ void cocoa_untap_keyboard();
+ 
+ bool cocoa_screens_have_separate_spaces();
+ 
++typedef struct CGColorSpace *CGColorSpaceRef;
++
++CGColorSpaceRef cocoa_win_color_space(Fl_Window *win);
++
+ bool cocoa_win_is_zoomed(Fl_Window *win);
+ void cocoa_win_zoom(Fl_Window *win);
+ 
+diff --git vncviewer/cocoa.mm vncviewer/cocoa.mm
+index baefa227..53bca5d4 100644
+--- vncviewer/cocoa.mm
++++ vncviewer/cocoa.mm
+@@ -232,6 +232,29 @@ bool cocoa_screens_have_separate_spaces()
+   return [NSScreen screensHaveSeparateSpaces];
+ }
+ 
++CGColorSpaceRef cocoa_win_color_space(Fl_Window *win)
++{
++  NSWindow *nsw;
++  NSColorSpace *nscs;
++
++  nsw = (NSWindow*)fl_xid(win);
++  assert(nsw);
++
++  nscs = [nsw colorSpace];
++  if (nscs == nil) {
++    // Offscreen, so return standard SRGB color space
++    assert(false);
++    return CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++  }
++
++  CGColorSpaceRef lut = [nscs CGColorSpace];
++
++  // We want a permanent reference, not an autorelease
++  CGColorSpaceRetain(lut);
++
++  return lut;
++}
++
+ bool cocoa_win_is_zoomed(Fl_Window *win)
+ {
+   NSWindow *nsw;
