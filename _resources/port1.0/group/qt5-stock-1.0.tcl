@@ -141,6 +141,11 @@ default qt5.wrapper_env_additions ""
 
 proc qt5.add_app_wrapper {wrappername {bundlename ""} {bundleexec ""} {appdir ""}} {
     global qt_dir qt_apps_dir destroot prefix os.platform qt5.wrapper_env_additions subport
+    set wrapperdir [file dirname ${wrappername}]
+    if {${wrapperdir} eq "."} {
+        set wrapperdir ${prefix}/bin
+    }
+    set wrappername [file tail ${wrappername}]
     if {${os.platform} eq "darwin"} {
         if {${appdir} eq ""} {
             set appdir ${qt_apps_dir}
@@ -165,14 +170,14 @@ proc qt5.add_app_wrapper {wrappername {bundlename ""} {bundleexec ""} {appdir ""
             set bundleexec ${bundlename}
         }
     }
-    if {${bundleexec} eq "${prefix}/bin/${wrappername}"
-            || "${appdir}/${bundleexec}" eq "${prefix}/bin/${wrappername}"} {
+    if {${bundleexec} eq "${wrapperdir}/${wrappername}"
+            || "${appdir}/${bundleexec}" eq "${wrapperdir}/${wrappername}"} {
         ui_error "qt5.add_app_wrapper: wrapper ${wrappername} would overwrite executable ${bundleexec}: ignoring!"
         return;
     }
     ui_debug "qt5.add_app_wrapper ${wrappername} ${bundlename} ${bundleexec} ${appdir}"
-    xinstall -m 755 -d ${destroot}${prefix}/bin
-    if {![catch {set fd [open "${destroot}${prefix}/bin/${wrappername}" "w"]} err]} {
+    xinstall -m 755 -d ${destroot}${wrapperdir}
+    if {![catch {set fd [open "${destroot}${wrapperdir}/${wrappername}" "w"]} err]} {
         puts ${fd} "#!/usr/bin/env bash"
         # this wrapper exists to a large extent to improve integration of "pure" qt5
         # apps with KF5 apps, in particular through the use of the KDE platform theme plugin
@@ -183,7 +188,7 @@ proc qt5.add_app_wrapper {wrappername {bundlename ""} {bundleexec ""} {appdir ""
             puts ${fd} "export ${wrapper_env_additions}"
             puts ${fd} "#"
         }
-        puts ${fd} "export THISEXEC=\"${prefix}/bin/${wrappername}\""
+        puts ${fd} "export THISEXEC=\"${wrapperdir}/${wrappername}\""
         if {${os.platform} eq "darwin"} {
             if {[file dirname ${bundleexec}] eq "."} {
                 puts ${fd} "exec ${qt_dir}/thisQt.sh \"${appdir}/${bundlename}.app/Contents/MacOS/${bundleexec}\" \"\$\@\""
@@ -193,15 +198,15 @@ proc qt5.add_app_wrapper {wrappername {bundlename ""} {bundleexec ""} {appdir ""
             }
         } else {
             if {[file dirname ${bundleexec}] eq "."} {
-                puts ${fd} "exec -a \"${prefix}/bin/${wrappername}\" ${qt_dir}/thisQt.sh \"${appdir}/${bundleexec}\" \"\$\@\""
+                puts ${fd} "exec -a \"${wrapperdir}/${wrappername}\" ${qt_dir}/thisQt.sh \"${appdir}/${bundleexec}\" \"\$\@\""
             } else {
-                puts ${fd} "exec -a \"${prefix}/bin/${wrappername}\" ${qt_dir}/thisQt.sh \"${bundleexec}\" \"\$\@\""
+                puts ${fd} "exec -a \"${wrapperdir}/${wrappername}\" ${qt_dir}/thisQt.sh \"${bundleexec}\" \"\$\@\""
             }
         }
         close ${fd}
-        system "chmod 755 ${destroot}${prefix}/bin/${wrappername}"
+        system "chmod 755 ${destroot}${wrapperdir}/${wrappername}"
     } else {
-        ui_error "Failed to (re)create \"${destroot}${prefix}/bin/${wrappername}\" : ${err}"
+        ui_error "Failed to (re)create \"${destroot}${wrapperdir}/${wrappername}\" : ${err}"
         return -code error ${err}
     }
 }

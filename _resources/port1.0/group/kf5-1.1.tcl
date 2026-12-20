@@ -901,6 +901,11 @@ if {${kf5::includecounter} == 0} {
     proc kf5.add_app_wrapper {wrappername {bundlename ""} {bundleexec ""}} {
         global kf5.applications_dir os.platform kf5.wrapper_env_additions destroot prefix
 
+        set wrapperdir [file dirname ${wrappername}]
+        if {${wrapperdir} eq "."} {
+            set wrapperdir ${prefix}/bin
+        }
+        set wrappername [file tail ${wrappername}]
         qt5.wrapper_env_additions "[join ${kf5.wrapper_env_additions}]"
         if {${os.platform} eq "darwin"} {
             if {${bundlename} eq ""} {
@@ -921,13 +926,13 @@ if {${kf5::includecounter} == 0} {
                 set bundleexec ${bundlename}
             }
         }
-        qt5.add_app_wrapper ${wrappername} ${bundlename} ${bundleexec} ${kf5.applications_dir}
+        qt5.add_app_wrapper ${wrappername} ${bundlename} ${bundleexec} ${kf5.applications_dir} ${wrapperdir}
         # modify the Exec entry in the port's .desktop files
         foreach df [glob -nocomplain ${destroot}${prefix}/share/applications/*${bundlename}*.desktop] {
-            reinplace -q "s|Exec=${bundlename} |Exec=${prefix}/bin/${wrappername} |g" ${df}
+            reinplace -q "s|Exec=${bundlename} |Exec=${wrapperdir}/${wrappername} |g" ${df}
         }
         foreach df [glob -nocomplain ${destroot}${prefix}/share/metainfo/*.${bundlename}.appdata.xml] {
-            reinplace -q "s|<binary>${bundlename}</binary>|<binary>${prefix}/bin/${wrappername}</binary>|g" ${df}
+            reinplace -q "s|<binary>${bundlename}</binary>|<binary>${wrapperdir}/${wrappername}</binary>|g" ${df}
         }
     }
 
