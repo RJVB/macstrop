@@ -67,8 +67,8 @@ pre-patch {
         return -code error "Not a git repository!"
     }
     PatchUpdater::waitforgit
-    if {[catch {system -W ${worksrcpath} "git checkout ${macportsuser}-${version}"}]} {
-        system -W ${worksrcpath} "git checkout -b ${macportsuser}-${version}"
+    if {[catch {system -W ${worksrcpath} "git checkout ${subport}-${macportsuser}-${version}"}]} {
+        system -W ${worksrcpath} "git checkout -b ${subport}-${macportsuser}-${version}"
     }
     # let's make certain we don't create polluted patches!"
     PatchUpdater::addIgnore "*.orig"
@@ -91,7 +91,7 @@ pre-patch {
 }
 
 proc portpatch::patch_main {args} {
-    global UI_PREFIX
+    global UI_PREFIX subport
 
     set patches [list]
 
@@ -137,7 +137,7 @@ proc portpatch::patch_main {args} {
     set bzcat "[findBinary bzip2 $portutil::autoconf::bzip2_path] -dc"
     catch {set xzcat "[findBinary xz $portutil::autoconf::xz_path] -dc"}
 
-    global workpath subport worksrcpath PatchUpdater::updatesfilespath
+    global workpath worksrcpath PatchUpdater::updatesfilespath
     set statefile [file join $workpath .macports.${subport}.state]
     set target_state_fd [open $statefile a+]
     flush ${target_state_fd}
@@ -150,6 +150,9 @@ proc portpatch::patch_main {args} {
         }
         if {![check_statefile patch $pfile4arch $target_state_fd]} {
             ui_info "$UI_PREFIX [format [msgcat::mc "Applying %s"] [file tail $patch]]"
+            ui_warn "If this step fails, please rebase the failing patchfile manually,\
+                    then reverse-apply it using `patch -R ...` (see the failed command), and then\
+                    re-invoke the `port -nv patch ${subport}` step."
             switch -- [file extension $patch] {
                 .Z -
                 .gz {
