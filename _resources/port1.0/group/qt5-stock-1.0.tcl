@@ -84,7 +84,7 @@ if {![tbool qt5.no_LTO_variant] && ![variant_exists LTO]} {
     }
 }
 
-if {[info exists qt5.prefer_kde]} {
+if {[info exists qt5.prefer_kde] && ![variant_isset qt5stock_kde]} {
     # this is a port that prefers port:qt5-kde and thus expects most of Qt5 to be installed
     # through that single port rather than enumerate all components it depends on. We have
     # a shim "masterport" for that:
