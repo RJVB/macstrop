@@ -4,9 +4,11 @@ PortSystem          1.0
 # qgpgme is mostly used as a KDE dependency, so prefer qt5-kde
 set qt5.prefer_kde  1
 PortGroup           qt5 1.0
+PortGroup           locale_select 1.0
+PortGroup           preserve_runtime_libraries 1.0
 
 name                qgpgme
-version             1.10.0
+version             1.10.0 ; revision 1
 categories          devel security crypto
 license             GPL-2+
 maintainers         gmail.com:rjvbertin mk openmaintainer
@@ -28,29 +30,32 @@ checksums           rmd160  9e6d0cef086b47f697a17384082f0c9f2f95c412 \
 # either gnupg2 (the default) or gnupg21 is needed for running the unit tests
 # and at runtime but nothing from gnupg2 links directly with qgpgme
 depends_build       port:pkgconfig \
-                    path:bin/gpg2:gnupg2
+                    bin:gpg2:gnupg2
 
 # this is not actually how things work currently, we actually build
 # much of gpgme again. However, depending on port:gpgme will ensure
 # that all dependencies are there, and simplifies the depspec (maintenance).
 depends_lib         port:gpgme
 
-depends_run         path:bin/gpg2:gnupg2
+depends_run         bin:gpg2:gnupg2
 
 use_parallel_build  yes
 
-# we have to build everything, but we can do the install (destroot) step from the lang/qt subdir
+# do everything as usual, except for the destroot step which is done from the lang/qt subdir
 destroot.dir        ${worksrcpath}/lang/qt
 
-post-extract {
-    # rename a file that can alias a C++ headerfile on case-insensitive filesystems
-    # see https://github.com/RJVB/macstrop/issues/92
-    file delete -force ${worksrcpath}/VERSION.TXT
-    file rename ${worksrcpath}/VERSION ${worksrcpath}/VERSION.TXT
+platform darwin {
+    post-extract {
+        # rename a file that can alias a C++ headerfile on case-insensitive filesystems
+        # see https://github.com/RJVB/macstrop/issues/92
+        file delete -force ${worksrcpath}/VERSION.TXT
+        file rename ${worksrcpath}/VERSION ${worksrcpath}/VERSION.TXT
+    }
+
+    patchfiles          patch-configure.ac.diff
 }
 
-patchfiles          patch-configure.ac.diff \
-                    patch-tests-gpg-Makefile.am.diff \
+patchfiles-append   patch-tests-gpg-Makefile.am.diff \
                     patch-lang_qt_src_qgpgmeencryptjob.diff
 
 platform darwin {
@@ -65,42 +70,64 @@ post-patch {
     reinplace "s|@GPGSM@|${prefix}/bin/gpgsm|" ${worksrcpath}/src/gpgme-config.in
 }
 
-lappend languages   cpp qt
-compiler.cxx_standard 2011
+compiler.cxx_standard 2017
+configure.cxxflags-append \
+                    -std=gnu++17
 
-platform darwin {
+# cpp bindings require libc++ which we can rely on thanks to the cxx11 portgroup
+lappend languages cpp qt
+
+# cpp bindings require libc++
+
+if {${os.platform} eq "darwin"} {
     if {![file exists ${worksrcpath}/config.log]} {
         use_autoreconf  yes
         autoreconf.args -fvi
     }
 
+    if {${configure.cxx_stdlib} eq "libc++"} {
+        lappend languages cpp
+    }
     post-configure {
         reinplace "s|CC -dynamiclib|CC -dynamiclib [get_canonical_archflags]|g" ${worksrcpath}/libtool
     }
+} else {
+    lappend languages cpp
 }
 
 # rename libqgpgme to libq5gpgme to avoid conflicts with port:kdepimlibs4
+# (and having to modify that port once more to co-exist with us).
 # The library is found through CMake files (also modified), so well behaved
 # software (presumably KF5) won't have issues with the non-standard name.
 patchfiles-append   patch-libqgpgme-name.diff
 
 
-# gpg regression tests run during build repeatedly fail with error
-# gpg: can't connect to the agent: File name too long
-# disable for now to avoid build error
-patchfiles-append   patch-disable-qt-tests.diff
+platform darwin {
+    # for building gpgme and gpgme++
+    configure.cflags-append \
+                    -D_POSIX_C_SOURCE=200112L
+    configure.cxxflags-append \
+                    -D_POSIX_C_SOURCE=200112L
+    # gpg regression tests run during build repeatedly fail with error
+    # gpg: can't connect to the agent: File name too long
+    # disable for now to avoid build error
+    patchfiles-append patch-disable-qt-tests.diff
+}
 
 configure.args      --disable-dependency-tracking \
-                    --enable-languages="${languages}" \
+                    --enable-languages="${languages}"
+platform darwin {
+    configure.args-append \
                     --disable-gpg-test \
                     --disable-gpgconf-test
+}
 
-# test.run            yes
-# test.target         check
-# test.dir            ${destroot.dir}
-# pre-test {
-#     ui_warn "enter \"abc\" when a passphrase is requested"
-# }
+test.run            yes
+test.target         check
+test.dir            ${destroot.dir}
+pre-test {
+    ui_warn "enter \"abc\" when a passphrase is requested"
+}
 
 post-destroot {
     xinstall -m 755 -d ${destroot}${prefix}/share/doc/${name}
@@ -110,5 +137,5 @@ post-destroot {
 }
 
 livecheck.type      regex
-livecheck.url       ftp://ftp.gnupg.org/gcrypt/gpgme/
-livecheck.regex     "gpgme-(\\d+(?:\\.\\d+)*)${extract.suffix}"
+livecheck.url       https://gnupg.org/ftp/gcrypt/qgpgme/
+livecheck.regex     "${name}-(\\d+(?:\\.\\d+)*)${extract.suffix}"
