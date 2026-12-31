@@ -926,7 +926,7 @@ if {${kf5::includecounter} == 0} {
                 set bundleexec ${bundlename}
             }
         }
-        qt5.add_app_wrapper ${wrappername} ${bundlename} ${bundleexec} ${kf5.applications_dir} ${wrapperdir}
+        qt5.add_app_wrapper ${wrapperdir}/${wrappername} ${bundlename} ${bundleexec} ${kf5.applications_dir}
         # modify the Exec entry in the port's .desktop files
         foreach df [glob -nocomplain ${destroot}${prefix}/share/applications/*${bundlename}*.desktop] {
             reinplace -q "s|Exec=${bundlename} |Exec=${wrapperdir}/${wrappername} |g" ${df}
