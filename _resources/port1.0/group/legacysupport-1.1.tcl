@@ -18,25 +18,33 @@
 #   legacysupport.use_mp_libcxx: Use an update libcxx runtime from a recent macports clang build
 
 namespace eval legacysupport {
+    # Newest Darwin version that requires legacy support.
+    # Currently OS X 10.14 ( Mojave, Darwin 18) due to timespec_get
+    variable ls_max_darwin_support 18
+    variable ls_cache_incpath  [list]
+    variable ls_cache_ldflags  [list]
+    variable ls_cache_cppflags [list]
+    ## RJVB: GCC C compilers barf on seeing -nostdinc++ in CPPFLAGS!
+    variable ls_cache_cxxflags [list]
 }
 
-# Newest Darwin version that requires legacy support.
-# Currently OS X 10.14 ( Mojave, Darwin 18) due to timespec_get
-set ls_max_darwin_support 18
 options legacysupport.newest_darwin_requires_legacy
-default legacysupport.newest_darwin_requires_legacy ${ls_max_darwin_support}
+default legacysupport.newest_darwin_requires_legacy ${legacysupport::ls_max_darwin_support}
 
 options legacysupport.use_static
-default legacysupport.use_static        no
+default legacysupport.use_static            no
 
 options legacysupport.redirect_bins
-default legacysupport.redirect_bins     {}
+default legacysupport.redirect_bins         {}
 
 options legacysupport.use_mp_libcxx
-default legacysupport.use_mp_libcxx     no
+default legacysupport.use_mp_libcxx         no
 
 options legacysupport.disable_function_wrap
 default legacysupport.disable_function_wrap no
+# Use the headers installed by the macports-libcxx port or the compiler's headers
+options legacysupport.use_mp_libcxx_headers
+default legacysupport.use_mp_libcxx_headers no
 
 if {[info exists makefile.override]} {
     pre-configure {
@@ -87,16 +95,16 @@ proc legacysupport::get_library_link_flags {} {
 # https://github.com/macports/macports-legacy-support
 # Current Darwin 16 for utimensat, fsgetpath, setattrlistat
 proc legacysupport::get_newest_darwin_with_missing_symbols {} {
-    global   ls_max_darwin_support
+    variable ls_max_darwin_support
     return ${ls_max_darwin_support}
 }
 
 # please remove when a86f95c has been in a released MacPorts version for at least two weeks
 # see https://github.com/macports/macports-base/commit/a86f95c5ab86ee52c8fec2271e005591179731de
-if {![info exists compiler.limit_flags]} {
-    options compiler.limit_flags
-    default compiler.limit_flags        no
-}
+# if {![info exists compiler.limit_flags]} {
+#     options compiler.limit_flags
+#     default compiler.limit_flags        no
+# }
 
 proc legacysupport::get_depends_type {} {
     if {[option legacysupport.use_static]} {
@@ -147,18 +155,17 @@ proc legacysupport::relink_libSystem { exe } {
     }
 }
 
-set ls_cache_incpath  [list]
-set ls_cache_ldflags  [list]
-set ls_cache_cppflags [list]
-set ls_cache_cxxflags [list]
+## RJVB: tracks which libcxx port is installed
 variable legacysupport::installed_libcxx_port
 
 proc legacysupport::add_legacysupport {} {
-    global prefix os.platform os.major
-    global ls_cache_incpath ls_cache_ldflags ls_cache_cppflags ls_cache_cxxflags
-    global configure.cxx_stdlib
+    global prefix os.platform os.major configure.cxx_stdlib
+    variable ls_cache_incpath
+    variable ls_cache_ldflags
+    variable ls_cache_cppflags
+    variable ls_cache_cxxflags
 
-    if { ${os.platform} eq "darwin" && ${os.major} <= [option legacysupport.newest_darwin_requires_legacy]} {
+    if { ${os.platform} eq "darwin" && ${os.major} <= [option legacysupport.newest_darwin_requires_legacy] } {
 
         # depend on the support library or devel version if installed
         legacysupport::add_once [legacysupport::get_depends_type] append [legacysupport::get_dependency]
@@ -173,17 +180,16 @@ proc legacysupport::add_legacysupport {} {
             }
         }
 
-        #if { ${os.major} <= [option legacysupport.newest_darwin_requires_legacy] } {
-            # Add flags for legacy-support library
-            set ls_cache_incpath  "${prefix}/include/LegacySupport"
-            set ls_cache_ldflags  "[join [legacysupport::get_library_link_flags]]"
-            set ls_cache_cppflags "[legacysupport::get_cpp_flags]"
-        #}
+        # Add flags for legacy-support library
+        set ls_cache_incpath  "${prefix}/include/LegacySupport"
+        set ls_cache_ldflags  "[join [legacysupport::get_library_link_flags]]"
+        set ls_cache_cppflags "[legacysupport::get_cpp_flags]"
 
         # Flags for using MP libcxx
         if { [option legacysupport.use_mp_libcxx] && ${configure.cxx_stdlib} eq "libc++" } {
             # we accept port:libcxx from MacStrop but it needs to be installed +macports_libcxx!
             if {![catch {set legacysupport::installed_libcxx_port [lindex [registry_active libcxx] 0]}]} {
+                ## RJVB: this has been tested with enough "older" compilers that we don't blacklist any compilers here
                 legacysupport::add_once depends_lib append port:libcxx
                 legacysupport::add_once depends_build append port:libcxx-dev
                 pre-configure {
@@ -195,16 +201,26 @@ proc legacysupport::add_legacysupport {} {
                     }
                     unset varlist
                 }
+                ## RJVB: ignore legacysupport.use_mp_libcxx_headers with my own port:libcxx !
+                append ls_cache_incpath  " ${prefix}/include/libcxx/v1"
+                append ls_cache_cxxflags " -nostdinc++ -isystem${prefix}/include/libcxx/v1"
             } else {
+                ## RJVB: this corresponds to the stock PG (blacklisting included), except it uses ls_cache_cxxflags:
+                legacysupport::add_once compiler.blacklist append {clang < 1500}
                 legacysupport::add_once depends_lib append port:macports-libcxx
+                # use the headers installed by the macports-libcxx port or the compiler's headers
+                if {[option legacysupport.use_mp_libcxx_headers]} {
+                    append ls_cache_incpath  " ${prefix}/include/libcxx/v1"
+                    append ls_cache_cxxflags " -nostdinc++ -isystem${prefix}/include/libcxx/v1"
+                } else {
+                    append ls_cache_cppflags " -D_LIBCPP_DISABLE_AVAILABILITY"
+                }
             }
-            append ls_cache_incpath  " ${prefix}/include/libcxx/v1"
             if {[option legacysupport.use_static]} {
                 append ls_cache_ldflags  " -nostdlib++ ${prefix}/lib/libcxx/libc++.a ${prefix}/lib/libcxx/libc++abi.a"
             } else {
                 append ls_cache_ldflags  " -L${prefix}/lib/libcxx"
             }
-            append ls_cache_cxxflags " -nostdinc++ -isystem${prefix}/include/libcxx/v1"
         }
 
         ui_debug "legacysupport: ldflags  ${ls_cache_ldflags}"
@@ -212,7 +228,10 @@ proc legacysupport::add_legacysupport {} {
         ui_debug "legacysupport: incpath  ${ls_cache_incpath}"
         ui_debug "legacysupport: cxxflags ${ls_cache_cxxflags}"
 
-        if { ${ls_cache_incpath} ne "" } {
+        if { ${ls_cache_incpath} ne ""
+                || ${ls_cache_ldflags} ne ""
+                || ${ls_cache_cppflags} ne ""
+                || ${ls_cache_cxxflags} ne "" } {
             # Add the flags
             foreach f ${ls_cache_ldflags} { legacysupport::add_once configure.ldflags append ${f} }
             legacysupport::set_phase_env_var MACPORTS_LEGACY_SUPPORT_LDFLAGS=[join ${ls_cache_ldflags}]
@@ -221,6 +240,8 @@ proc legacysupport::add_legacysupport {} {
                 foreach f ${ls_cache_cxxflags} { legacysupport::add_once configure.cxxflags prepend ${f} }
                 legacysupport::set_phase_env_var MACPORTS_LEGACY_SUPPORT_CPPFLAGS=[join ${ls_cache_cppflags}]
                 legacysupport::set_phase_env_var MACPORTS_LEGACY_SUPPORT_CXXFLAGS=[join ${ls_cache_cxxflags}]
+            } else {
+                ui_warn "add_legacysupport: not adding CPPFLAGS nor CXXFLAGS because compiler.limit_flags is set!"
             }
 
             # do not use compiler.cpath since it behaves like -I, while ${lang}_INCLUDE_PATH behaves like -isystem
@@ -230,6 +251,7 @@ proc legacysupport::add_legacysupport {} {
                 legacysupport::set_phase_env_var ${lang}_INCLUDE_PATH=[string map {" " ":"} ${ls_cache_incpath}]
             }
         }
+
     }
 
     # Sets some indicator env vars to see if support is ENABLED or DISABLED.
