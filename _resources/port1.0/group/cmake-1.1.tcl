@@ -738,11 +738,11 @@ if {[variant_isset debug]} {
         } else {
             ui_debug "+debug variant uses default cmake.debugopts=\"${cmake.debugopts}\""
         }
-        configure.cflags-append         {*}${cmake::debugopts}
-        configure.cxxflags-append       {*}${cmake::debugopts}
-        configure.objcflags-append      {*}${cmake::debugopts}
-        configure.objcxxflags-append    {*}${cmake::debugopts}
-        configure.ldflags-append        {*}${cmake::debugopts}
+        configure.cflags-append         {*}${cmake.debugopts}
+        configure.cxxflags-append       {*}${cmake.debugopts}
+        configure.objcflags-append      {*}${cmake.debugopts}
+        configure.objcxxflags-append    {*}${cmake.debugopts}
+        configure.ldflags-append        {*}${cmake.debugopts}
         # try to ensure that info won't get stripped
         configure.args-append           -DCMAKE_STRIP:FILEPATH=/bin/echo
     }
